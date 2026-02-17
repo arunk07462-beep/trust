@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Barcode Scanner — Free</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet" />
+
+  <!-- ZXing library (MIT license — 100% free, no API key needed) -->
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.4/umd/index.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --card: #17171f;
+      --border: #2a2a3a;
+      --accent: #00e5ff;
+      --accent2: #7c3aed;
+      --accent3: #ff4f7b;
+      --text: #e8e8f0;
+      --muted: #6b6b88;
+      --success: #00c896;
+      --radius: 16px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Syne', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none; z-index: 0;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      width: 600px; height: 600px;
+      top: -200px; right: -200px;
+      background: radial-gradient(circle, rgba(124,58,237,0.12) 0%, transparent 70%);
+      pointer-events: none; z-index: 0;
+    }
+
+    .blob2 {
+      position: fixed;
+      width: 500px; height: 500px;
+      bottom: -150px; left: -150px;
+      background: radial-gradient(circle, rgba(0,229,255,0.08) 0%, transparent 70%);
+      pointer-events: none; z-index: 0;
+    }
+
+    .wrapper {
+      position: relative; z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 24px 60px;
+    }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 28px 0 40px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 40px;
+    }
+
+    .logo { display: flex; align-items: center; gap: 12px; }
+
+    .logo-icon {
+      width: 40px; height: 40px;
+      background: linear-gradient(135deg, var(--accent2), var(--accent));
+      border-radius: 10px;
+      display: grid; place-items: center; font-size: 18px;
+    }
+
+    .logo-text { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo-text span { color: var(--accent); }
+
+    .badge {
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      padding: 5px 12px; border: 1px solid var(--border);
+      border-radius: 20px; color: var(--muted); letter-spacing: 0.05em;
+    }
+
+    .hero { text-align: center; margin-bottom: 48px; animation: fadeUp 0.6s ease both; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .hero h1 {
+      font-size: clamp(32px, 5vw, 52px); font-weight: 800;
+      letter-spacing: -1.5px; line-height: 1.1; margin-bottom: 16px;
+    }
+
+    .hero h1 .highlight {
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+
+    .hero p { color: var(--muted); font-size: 17px; max-width: 520px; margin: 0 auto; line-height: 1.6; }
+
+    .scanner-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 24px; overflow: hidden;
+      animation: fadeUp 0.6s ease 0.1s both;
+      box-shadow: 0 40px 80px rgba(0,0,0,0.4);
+    }
+
+    .card-header {
+      padding: 20px 28px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface);
+    }
+
+    .card-title { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+
+    .status-dot {
+      display: flex; align-items: center; gap: 8px;
+      font-family: 'Space Mono', monospace; font-size: 12px; color: var(--muted);
+    }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transition: all 0.3s; }
+    .dot.active { background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 1.5s infinite; }
+    .dot.error  { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.6; transform: scale(0.85); }
+    }
+
+    .cam-row {
+      display: none; padding: 12px 28px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      align-items: center; gap: 12px;
+    }
+    .cam-row.show { display: flex; }
+    .cam-row label { font-size: 11px; font-family: 'Space Mono', monospace; color: var(--muted); white-space: nowrap; }
+
+    #cam-select {
+      flex: 1; background: var(--card); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 8px 12px;
+      font-family: 'Syne', sans-serif; font-size: 13px; outline: none; cursor: pointer;
+    }
+    #cam-select:focus { border-color: var(--accent); }
+
+    #camera-view-container {
+      width: 100%; height: 420px; background: #08080d;
+      position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+
+    #scanner-video {
+      display: none; width: 100%; height: 100%; object-fit: cover;
+      position: absolute; top: 0; left: 0;
+    }
+
+    .placeholder {
+      display: flex; flex-direction: column; align-items: center; gap: 16px;
+      color: var(--muted); text-align: center; padding: 40px;
+      position: relative; z-index: 1;
+    }
+
+    .placeholder-icon { font-size: 56px; opacity: 0.4; animation: float 3s ease-in-out infinite; }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50%       { transform: translateY(-8px); }
+    }
+
+    .placeholder p { font-size: 15px; line-height: 1.5; max-width: 280px; }
+
+    .scan-overlay { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+    .scan-overlay.active { display: block; }
+
+    .scan-corners { position: absolute; left: 10%; top: 12%; right: 10%; bottom: 12%; }
+
+    .scan-corners::before, .scan-corners::after, .c-br, .c-bl {
+      content: ''; position: absolute; width: 28px; height: 28px;
+      border-color: var(--accent); border-style: solid;
+    }
+    .scan-corners::before { top:0; left:0;   border-width: 3px 0 0 3px; border-radius: 4px 0 0 0; }
+    .scan-corners::after  { top:0; right:0;  border-width: 3px 3px 0 0; border-radius: 0 4px 0 0; }
+    .c-br { bottom:0; right:0; border-width: 0 3px 3px 0; border-radius: 0 0 4px 0; }
+    .c-bl { bottom:0; left:0;  border-width: 0 0 3px 3px; border-radius: 0 0 0 4px; }
+
+    .scan-line {
+      position: absolute; left: 10%; right: 10%; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      box-shadow: 0 0 8px var(--accent);
+      animation: scanMove 2s linear infinite;
+    }
+
+    @keyframes scanMove { 0% { top: 12%; } 100% { top: 88%; } }
+
+    .controls {
+      padding: 24px 28px; background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex; gap: 12px; flex-wrap: wrap;
+    }
+
+    .btn {
+      font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 600;
+      padding: 12px 24px; border-radius: 10px; border: none; cursor: pointer;
+      transition: all 0.2s ease; display: flex; align-items: center; gap: 8px; letter-spacing: 0.02em;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent2), #5b21b6);
+      color: #fff; flex: 1; justify-content: center;
+      box-shadow: 0 4px 20px rgba(124,58,237,0.35);
+    }
+    .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 30px rgba(124,58,237,0.5); }
+
+    .btn-secondary { background: var(--border); color: var(--text); flex: 1; justify-content: center; }
+    .btn-secondary:hover:not(:disabled) { background: #353548; transform: translateY(-1px); }
+
+    .btn-danger {
+      background: rgba(255,79,123,0.15); color: var(--accent3);
+      border: 1px solid rgba(255,79,123,0.3); flex: 1; justify-content: center;
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(255,79,123,0.25); transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+
+    .stats-row {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 12px; margin-top: 24px;
+      animation: fadeUp 0.6s ease 0.3s both;
+    }
+
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; text-align: center; }
+    .stat-value { font-size: 28px; font-weight: 800; color: var(--accent); letter-spacing: -1px; font-family: 'Space Mono', monospace; }
+    .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.08em; }
+
+    .results-section { margin-top: 32px; animation: fadeUp 0.6s ease 0.2s both; }
+
+    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .section-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+
+    .result-count {
+      font-family: 'Space Mono', monospace; font-size: 12px; color: var(--accent);
+      background: rgba(0,229,255,0.08); padding: 3px 10px; border-radius: 20px;
+      border: 1px solid rgba(0,229,255,0.15);
+    }
+
+    .results-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; padding-right: 4px; }
+    .results-list::-webkit-scrollbar { width: 4px; }
+    .results-list::-webkit-scrollbar-track { background: transparent; }
+    .results-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .result-item {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 20px;
+      display: flex; align-items: flex-start; gap: 14px;
+      animation: slideIn 0.3s ease; transition: border-color 0.2s;
+    }
+    .result-item:hover { border-color: rgba(0,229,255,0.3); }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-10px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .result-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: linear-gradient(135deg, rgba(0,229,255,0.15), rgba(124,58,237,0.15));
+      border: 1px solid rgba(0,229,255,0.2);
+      display: grid; place-items: center; font-size: 16px; flex-shrink: 0;
+    }
+
+    .result-content { flex: 1; min-width: 0; }
+    .result-format { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 5px; }
+    .result-text { font-size: 15px; font-weight: 600; color: var(--text); word-break: break-all; line-height: 1.4; }
+    .result-time { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--muted); margin-top: 4px; }
+
+    .result-copy {
+      background: none; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+      font-family: 'Space Mono', monospace; transition: all 0.2s; flex-shrink: 0;
+    }
+    .result-copy:hover { border-color: var(--accent); color: var(--accent); background: rgba(0,229,255,0.05); }
+    .result-copy.copied { border-color: var(--success); color: var(--success); }
+
+    .empty-state {
+      text-align: center; padding: 48px 24px; color: var(--muted);
+      background: var(--card); border: 1px dashed var(--border); border-radius: var(--radius);
+    }
+    .empty-state .icon { font-size: 36px; margin-bottom: 12px; opacity: 0.4; }
+    .empty-state p { font-size: 14px; line-height: 1.5; }
+
+    .toast {
+      position: fixed; bottom: 32px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 22px; font-size: 14px;
+      display: flex; align-items: center; gap: 10px; z-index: 1000;
+      transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.5); white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.success { border-color: rgba(0,200,150,0.4); color: var(--success); }
+    .toast.info    { border-color: rgba(0,229,255,0.4);  color: var(--accent); }
+
+    footer {
+      margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--muted);
+      font-family: 'Space Mono', monospace;
+      animation: fadeUp 0.6s ease 0.4s both;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 600px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .controls { flex-direction: column; }
+      header { flex-direction: column; gap: 12px; align-items: flex-start; }
+      footer  { flex-direction: column; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="blob2"></div>
+
+  <div class="wrapper">
+    <header>
+      <div class="logo">
+        <div class="logo-icon">⬛</div>
+        <div class="logo-text">Barcode<span>Scan</span></div>
+      </div>
+      <div class="badge">POWERED BY ZXING · FREE</div>
+    </header>
+
+    <div class="hero">
+      <h1>Scan Any Barcode<br><span class="highlight">Instantly</span></h1>
+      <p>Real-time barcode and QR code scanning from your browser camera. No license required. Supports 1D, 2D, and all major formats.</p>
+    </div>
+
+    <div class="scanner-card">
+      <div class="card-header">
+        <span class="card-title">Camera Feed</span>
+        <div class="status-dot">
+          <div class="dot" id="status-dot"></div>
+          <span id="status-text">Idle</span>
+        </div>
+      </div>
+
+      <div class="cam-row" id="cam-row">
+        <label>📷 CAMERA</label>
+        <select id="cam-select" onchange="switchCamera()"></select>
+      </div>
+
+      <div id="camera-view-container">
+        <div class="placeholder" id="placeholder">
+          <div class="placeholder-icon">📷</div>
+          <p>Click <strong>Start Scanning</strong> to activate your camera and begin reading barcodes.</p>
+        </div>
+        <video id="scanner-video" autoplay muted playsinline></video>
+        <div class="scan-overlay" id="scan-overlay">
+          <div class="scan-corners">
+            <div class="c-br"></div>
+            <div class="c-bl"></div>
+          </div>
+          <div class="scan-line"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn btn-primary" id="btn-start" onclick="startScanner()">
+          <span>▶</span> Start Scanning
+        </button>
+        <button class="btn btn-danger" id="btn-stop" onclick="stopScanner()" disabled>
+          <span>■</span> Stop
+        </button>
+        <button class="btn btn-secondary" onclick="clearResults()">
+          <span>🗑</span> Clear
+        </button>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-value" id="stat-total">0</div>
+        <div class="stat-label">Total Scanned</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-unique">0</div>
+        <div class="stat-label">Unique Codes</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-session">00:00</div>
+        <div class="stat-label">Session Time</div>
+      </div>
+    </div>
+
+    <div class="results-section">
+      <div class="section-header">
+        <span class="section-title">Scan Results</span>
+        <span class="result-count" id="result-count">0 results</span>
+      </div>
+      <div id="results-container">
+        <div class="empty-state">
+          <div class="icon">📋</div>
+          <p>Scan results will appear here.<br>Supports QR Code, EAN, UPC, Code 128, Data Matrix, PDF417, and more.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <span>© 2024 BarcodeScanner — ZXing Open Source (MIT)</span>
+      <span>
+        <a href="https://github.com/zxing-js/library" target="_blank">GitHub</a>
+        &nbsp;·&nbsp;
+        <a href="https://github.com/zxing-js/browser" target="_blank">@zxing/browser</a>
+      </span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast">
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    // ── BARCODE FORMAT NAME MAP (ZXing numeric codes → readable names) ──
+    const FORMAT_NAMES = {
+      0:  'AZTEC',        1:  'CODABAR',      2:  'CODE_39',
+      3:  'CODE_93',      4:  'CODE_128',      5:  'DATA_MATRIX',
+      6:  'EAN_8',        7:  'EAN_13',        8:  'ITF',
+      9:  'MAXICODE',     10: 'PDF_417',       11: 'QR_CODE',
+      12: 'RSS_14',       13: 'RSS_EXPANDED',  14: 'UPC_A',
+      15: 'UPC_E',        16: 'UPC_EAN_EXT'
+    };
+
+    function getFormatName(code) {
+      return FORMAT_NAMES[code] !== undefined ? FORMAT_NAMES[code] : ('FORMAT_' + code);
+    }
+
+    // ── STATE ──
+    let codeReader   = null;
+    let isScanning   = false;
+    let results      = [];
+    let uniqueCodes  = new Set();
+    let totalCount   = 0;
+    let sessionTimer = null;
+    let sessionSecs  = 0;
+    let lastText     = '';
+    let lastTime     = 0;
+    const DEBOUNCE   = 1500; // ms — avoid duplicate rapid fires
+
+    // ── START SCANNER ──
+    async function startScanner() {
+      setBtn('loading');
+      updateStatus('Initializing…', '');
+
+      try {
+        // Create a new BrowserMultiFormatReader instance
+        // Supports: QR, EAN-8/13, UPC-A/E, Code 39/93/128, Data Matrix, PDF417, Aztec, ITF, Codabar
+        codeReader = new ZXingBrowser.BrowserMultiFormatReader();
+
+        // Get list of available cameras
+        const devices = await ZXingBrowser.BrowserMultiFormatReader.listVideoInputDevices();
+
+        if (!devices || devices.length === 0) {
+          throw new Error('No camera detected. Please allow camera access and try again.');
+        }
+
+        // Populate camera dropdown
+        const sel = document.getElementById('cam-select');
+        sel.innerHTML = '';
+        devices.forEach((d, i) => {
+          const opt = document.createElement('option');
+          opt.value = d.deviceId;
+          opt.textContent = d.label || ('Camera ' + (i + 1));
+          sel.appendChild(opt);
+        });
+
+        // Auto-select back/rear camera on mobile
+        const back = devices.find(d => /back|rear|environment/i.test(d.label));
+        if (back) sel.value = back.deviceId;
+
+        document.getElementById('cam-row').classList.add('show');
+
+        // Begin scanning
+        await beginDecoding(sel.value);
+
+      } catch (err) {
+        console.error('Scanner init error:', err);
+        updateStatus('Error', 'error');
+        setBtn('idle');
+        showToast('⚠ ' + (err.message || 'Could not start camera'), 'info');
+      }
+    }
+
+    // ── BEGIN DECODING from a specific camera deviceId ──
+    async function beginDecoding(deviceId) {
+      // Reset any currently running reader
+      if (codeReader) {
+        try { codeReader.reset(); } catch(e) {}
+      }
+
+      const video = document.getElementById('scanner-video');
+      document.getElementById('placeholder').style.display = 'none';
+      video.style.display = 'block';
+      document.getElementById('scan-overlay').classList.add('active');
+
+      // decodeFromVideoDevice fires callback on every processed frame:
+      //   result  = decoded barcode (non-null when found)
+      //   err     = NotFoundException on frames with no barcode — this is NORMAL, ignore it
+      codeReader.decodeFromVideoDevice(deviceId, 'scanner-video', (result, err) => {
+        if (result) {
+          const now  = Date.now();
+          const text = result.getText();
+          const fmt  = getFormatName(result.getBarcodeFormat());
+
+          // Debounce: skip if same code detected within cooldown window
+          if (text === lastText && (now - lastTime) < DEBOUNCE) return;
+          lastText = text;
+          lastTime = now;
+
+          addResult(text, fmt);
+        }
+        // Ignore NotFoundException — it fires on every empty frame, that's expected
+      });
+
+      isScanning = true;
+      setBtn('scanning');
+      updateStatus('Scanning…', 'active');
+      startSessionTimer();
+    }
+
+    // ── SWITCH CAMERA (triggered by dropdown change) ──
+    async function switchCamera() {
+      if (!isScanning) return;
+      const deviceId = document.getElementById('cam-select').value;
+      await beginDecoding(deviceId);
+    }
+
+    // ── STOP SCANNER ──
+    async function stopScanner() {
+      // Reset the ZXing reader (stops decode loop)
+      try {
+        if (codeReader) { codeReader.reset(); codeReader = null; }
+      } catch(e) {}
+
+      // Stop camera tracks so the camera light turns off
+      const video = document.getElementById('scanner-video');
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+      }
+      video.style.display = 'none';
+
+      document.getElementById('scan-overlay').classList.remove('active');
+      document.getElementById('cam-row').classList.remove('show');
+      document.getElementById('placeholder').style.display = 'flex';
+
+      isScanning = false;
+      stopSessionTimer();
+      setBtn('idle');
+      updateStatus('Stopped', '');
+    }
+
+    // ── ADD A SCAN RESULT ──
+    function addResult(text, format) {
+      totalCount++;
+      uniqueCodes.add(text);
+      results.unshift({ text, format, time: new Date() });
+
+      document.getElementById('stat-total').textContent  = totalCount;
+      document.getElementById('stat-unique').textContent = uniqueCodes.size;
+      document.getElementById('result-count').textContent =
+        results.length + ' result' + (results.length !== 1 ? 's' : '');
+
+      renderResults();
+      showToast('✓ ' + text.substring(0, 32) + (text.length > 32 ? '…' : ''), 'success');
+    }
+
+    // ── RENDER THE RESULTS LIST ──
+    function renderResults() {
+      const container = document.getElementById('results-container');
+      if (results.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">📋</div>
+            <p>Scan results will appear here.<br>Supports QR Code, EAN, UPC, Code 128, Data Matrix, PDF417, and more.</p>
+          </div>`;
+        return;
+      }
+
+      const ICONS = { QR:'▣', EAN:'▋', UPC:'▋', CODE:'▌', PDF:'▦', DATA:'▨', AZTEC:'◈', ITF:'▬', DEFAULT:'⬡' };
+      const getIcon = f => {
+        for (const k of Object.keys(ICONS)) {
+          if ((f || '').includes(k)) return ICONS[k];
+        }
+        return ICONS.DEFAULT;
+      };
+
+      container.innerHTML = '<div class="results-list">' +
+        results.slice(0, 50).map(r => `
+          <div class="result-item">
+            <div class="result-icon">${getIcon(r.format)}</div>
+            <div class="result-content">
+              <div class="result-format">${escHtml(r.format)}</div>
+              <div class="result-text">${escHtml(r.text)}</div>
+              <div class="result-time">${fmtTime(r.time)}</div>
+            </div>
+            <button class="result-copy" onclick="copyResult(this,'${escJs(r.text)}')">COPY</button>
+          </div>`).join('') +
+        '</div>';
+    }
+
+    // ── CLEAR ALL RESULTS ──
+    function clearResults() {
+      results = []; uniqueCodes.clear(); totalCount = 0; lastText = '';
+      document.getElementById('stat-total').textContent   = '0';
+      document.getElementById('stat-unique').textContent  = '0';
+      document.getElementById('result-count').textContent = '0 results';
+      renderResults();
+    }
+
+    // ── COPY TO CLIPBOARD ──
+    function copyResult(btn, text) {
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = '✓ DONE';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = 'COPY'; btn.classList.remove('copied'); }, 2000);
+        showToast('✓ Copied to clipboard', 'success');
+      }).catch(() => showToast('⚠ Copy failed', 'info'));
+    }
+
+    // ── SESSION TIMER ──
+    function startSessionTimer() {
+      sessionSecs = 0;
+      sessionTimer = setInterval(() => {
+        sessionSecs++;
+        const m = String(Math.floor(sessionSecs / 60)).padStart(2, '0');
+        const s = String(sessionSecs % 60).padStart(2, '0');
+        document.getElementById('stat-session').textContent = m + ':' + s;
+      }, 1000);
+    }
+
+    function stopSessionTimer() { clearInterval(sessionTimer); }
+
+    // ── UI STATE HELPERS ──
+    function updateStatus(text, cls) {
+      document.getElementById('status-text').textContent = text;
+      document.getElementById('status-dot').className = 'dot' + (cls ? ' ' + cls : '');
+    }
+
+    function setBtn(state) {
+      const s = document.getElementById('btn-start');
+      const e = document.getElementById('btn-stop');
+      if (state === 'loading') {
+        s.disabled = true;  s.innerHTML = '<span>⏳</span> Starting…';      e.disabled = true;
+      } else if (state === 'scanning') {
+        s.disabled = true;  s.innerHTML = '<span>▶</span> Scanning…';       e.disabled = false;
+      } else {
+        s.disabled = false; s.innerHTML = '<span>▶</span> Start Scanning';  e.disabled = true;
+      }
+    }
+
+    function showToast(msg, type) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      t.className = 'toast show ' + (type || 'info');
+      setTimeout(() => t.classList.remove('show'), 2800);
+    }
+
+    // ── UTILITY FUNCTIONS ──
+    function fmtTime(d) {
+      return d.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    }
+
+    function escHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function escJs(s) {
+      return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n');
+    }
+  </script>
+</body>
+</html>
